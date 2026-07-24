@@ -38,7 +38,7 @@ export const processNextJob = async (workerId:number) => {
         
         if (job){
             console.log(`Worker ${workerId} processing job ${job.id}`)
-            // update job
+            
             await client.query(
                 `
                 UPDATE jobs 
@@ -48,19 +48,31 @@ export const processNextJob = async (workerId:number) => {
                 [JobStatus.PROCESSING, job.id]
             )
             
-           jobTypeHandler(job)
+            await client.query('COMMIT')
 
-           // complete job
+            jobTypeHandler(job)
+
+            /**
+                reason behind this design decision:
+                Open a connection for job status update to processing,
+                release it immediately to make available to other workers.
+                After this current worker is done processing
+                the jobHandler above open another connection to udpate the job to completed and release connection again.
+            **/
+
+           
+           await client.query('BEGIN')
            await client.query(
-            `
-            UPDATE jobs 
-            SET status = $1
-            WHERE id=$2
-            `,
-            [JobStatus.COMPLETED, job.id]
-        )
+                `
+                UPDATE jobs 
+                SET status = $1
+                WHERE id=$2
+                `,
+                [JobStatus.COMPLETED, job.id]
+            )
+
+            await client.query('COMMIT')
         
-           await client.query('COMMIT')
         }
 
         if(!job){
